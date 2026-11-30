@@ -8917,7 +8917,20 @@ export class AdminErpPageComponent implements OnInit, OnDestroy {
     for (const ord of orders) {
       if (ord.status === 'CANCELADO') continue;
       const rawName = (ord.customerBusinessName || ord.recipientName || ord.customerName || '').trim();
-      if (!rawName || rawName.toUpperCase().includes('CLIENTES VARIOS') || rawName.toUpperCase().includes('MOSTRADOR')) {
+      const upperName = rawName.toUpperCase();
+      if (
+        !rawName ||
+        upperName.includes('CLIENTES VARIOS') ||
+        upperName.includes('CLIENTE VARIOS') ||
+        upperName.includes('CLIENTE EN CAJA') ||
+        upperName.includes('CLIENTE GENERAL') ||
+        upperName.includes('VENTA EN CAJA') ||
+        upperName.includes('CAJA POS') ||
+        upperName.includes('MOSTRADOR') ||
+        upperName.includes('CONSUMIDOR FINAL') ||
+        upperName.includes('PUBLICO GENERAL') ||
+        upperName.includes('PÚBLICO GENERAL')
+      ) {
         continue;
       }
       const taxId = (ord.customerTaxId || '').trim();

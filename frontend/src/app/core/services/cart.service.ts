@@ -12,6 +12,7 @@ import { SyncBusService } from './sync-bus.service';
 const GUEST_CART_KEY = 'asuncion_cart_guest_v2';
 const RESERVATION_SESSION_KEY = 'asuncion_reservation_session_id';
 const CUSTOM_COMBOS_KEY = 'asuncion_custom_combos_v1';
+const SELECTED_COMBOS_KEY = 'asuncion_selected_combos_v1';
 export const POS_ACTIVE_HOLDS_KEY = 'asuncion_pos_active_holds';
 export const ONLINE_ACTIVE_HOLDS_KEY = 'asuncion_online_active_holds';
 
@@ -53,6 +54,7 @@ export class CartService {
   readonly posActiveHolds = signal<Record<number, number>>(this.loadPosActiveHolds());
   readonly isSyncingReservation = signal<boolean>(false);
   readonly customCombos = signal<CustomComboPair[]>(this.loadCustomCombos());
+  readonly selectedComboMainSkus = signal<string[]>(this.loadSelectedCombos());
   private lastProcessedUserId: number | null | undefined = undefined;
   private syncSub?: Subscription;
   private syncRequestId = 0;
@@ -478,13 +480,17 @@ export class CartService {
   }
 
   /**
-   * Si el cliente tenía un combo de 2 o 3+ productos y quitó uno del carrito,
-   * devuelve la información del combo incompleto para avisarle en la tarjeta del carrito.
+   * Solo muestra el aviso de combo incompleto si el cliente PREVIAMENTE eligió ese combo
+   * con el botón "Llevar Combo" y luego retiró uno de sus repuestos en el carrito.
+   * Si el cliente solo agregó un repuesto individual desde el catálogo, devuelve null.
    */
   getIncompleteComboNoticeForItem(
     item: CartItem
   ): { missingSkus: string[]; missingNames: string[]; totalItems: number } | null {
     if (this.isComboPriceActiveOnItem(item)) return null;
+    const selectedMainSkus = this.selectedComboMainSkus();
+    if (!selectedMainSkus || selectedMainSkus.length === 0) return null;
+
     const cartSkus = new Set(
       this.items()
         .filter((i) => i.quantity > 0)
@@ -493,6 +499,12 @@ export class CartService {
     const itemSku = (item.part.sku || '').trim().toUpperCase();
     const broken = this.promotionService.findIncompleteComboForCartSku(itemSku, cartSkus);
     if (!broken) return null;
+
+    const brokenMainSku = (broken.promo.sku || '').trim().toUpperCase();
+    if (!selectedMainSkus.includes(brokenMainSku)) {
+      return null;
+    }
+
     return {
       missingSkus: broken.missingSkus,
       missingNames: broken.missingNames,
@@ -732,6 +744,14 @@ export class CartService {
       return next;
     });
 
+    const mainSkuNorm = (mainPart.sku || '').trim().toUpperCase();
+    if (mainSkuNorm) {
+      this.selectedComboMainSkus.update((list) =>
+        list.includes(mainSkuNorm) ? list : [...list, mainSkuNorm]
+      );
+      this.persistSelectedCombos();
+    }
+
     this.persist();
     const totalCount = 1 + complements.length;
     this.toast.success(
@@ -770,6 +790,7 @@ export class CartService {
       list.filter((c) => c.mainPartId !== partId && c.complementPartId !== partId)
     );
     this.persistCustomCombos();
+    this.pruneSelectedCombosWithRemainingCart();
     this.reservedByOthersMap.update((map) => {
       const next = { ...map };
       delete next[partId];
@@ -795,7 +816,9 @@ export class CartService {
     const currentSessionId = this.reservationSessionId;
     this.items.set([]);
     this.customCombos.set([]);
+    this.selectedComboMainSkus.set([]);
     this.persistCustomCombos();
+    this.persistSelectedCombos();
     this.setReservationExpiresAt(null);
     this.reservationRemainingSeconds.set(0);
     this.reservedByOthersMap.set({});
@@ -987,6 +1010,40 @@ export class CartService {
     if (typeof window !== 'undefined') {
       localStorage.setItem(CUSTOM_COMBOS_KEY, JSON.stringify(this.customCombos()));
     }
+  }
+
+  private loadSelectedCombos(): string[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(SELECTED_COMBOS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private persistSelectedCombos(): void {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(SELECTED_COMBOS_KEY, JSON.stringify(this.selectedComboMainSkus()));
+    }
+  }
+
+  private pruneSelectedCombosWithRemainingCart(): void {
+    const remainingSkus = new Set(
+      this.items()
+        .filter((i) => i.quantity > 0)
+        .map((i) => (i.part.sku || '').trim().toUpperCase())
+    );
+    this.selectedComboMainSkus.update((list) =>
+      list.filter((mainSku) => {
+        const promo = this.promotionService.getPromotion(mainSku);
+        if (!promo) return false;
+        const allComboSkus = this.promotionService.getAllComboSkus(promo);
+        return allComboSkus.some((s) => remainingSkus.has(s));
+      })
+    );
+    this.persistSelectedCombos();
   }
 
   private loadCartFromKey(key: string): CartItem[] {
