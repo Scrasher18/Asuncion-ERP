@@ -586,10 +586,50 @@ public class ChatbotService {
             PartResponse pr = catalogService.toPartResponse(directCodeMatch.get());
             String oemLabel = (pr.oemCode() != null && !pr.oemCode().isBlank()) ? pr.oemCode() : "S/N";
             String reply = String.format(
-                    "Encontré el repuesto exacto **%s** (SKU: `%s` | OEM: `%s`, Marca: **%s**): precio **S/ %.2f** y stock actual de **%d unidades**.",
+                    "Encontré el repuesto exacto %s (SKU: %s | OEM: %s, Marca: %s): precio S/ %.2f y stock actual de %d unidades.",
                     pr.name(), pr.sku(), oemLabel, pr.manufacturerBrand(), pr.salePrice(), pr.stockQuantity()
             );
             return enrichAndBuild(sessionId, rawMessage, reply, "VEHICLE_FITMENT_SEARCH", null, List.of(pr));
+        }
+
+        // --- GUARDRAIL CONTRA MARCAS O MODELOS DE VEHÍCULOS INEXISTENTES / INVENTADOS (ej. "Hyundai Fenec", "Toyota Goku", "auto Fenec") ---
+        Set<String> validAutomotiveVocabulary = buildValidCatalogAndAutomotiveVocabulary(activeParts);
+        List<String> unknownVehicleTokens = partKeywords.stream()
+                .filter(tok -> !isKnownCatalogOrAutomotiveTerm(tok, validAutomotiveVocabulary))
+                .toList();
+
+        if (!unknownVehicleTokens.isEmpty()) {
+            String unknownLabel = String.join(" ", unknownVehicleTokens.stream()
+                    .map(t -> t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1))
+                    .toList());
+
+            if (detectedMake != null && detectedModel == null) {
+                String makeName = detectedMake.getName();
+                String supportedModels = models.stream()
+                        .filter(m -> m.getMake() != null && m.getMake().getId().equals(detectedMake.getId()))
+                        .map(VehicleModel::getName)
+                        .distinct()
+                        .reduce((a, b) -> a + ", " + b)
+                        .orElse("modelos comerciales registrados");
+                String fakeModelReply = String.format(
+                        "Aclaración técnica automotriz: El modelo \"%s %s\" no existe en el mercado automotor ni se encuentra registrado en nuestro catálogo técnico. Para la marca %s, en Autopartes Asunción contamos únicamente con repuestos compatibles para los modelos reales: %s. Por favor, verifica el modelo exacto de tu vehículo antes de realizar la compra.",
+                        makeName, unknownLabel, makeName, supportedModels
+                );
+                return enrichAndBuild(sessionId, rawMessage, fakeModelReply, "NON_EXISTENT_VEHICLE_TRAP", null, List.of());
+            }
+
+            if (detectedMake == null && detectedModel == null && detectedExternalVehicle == null) {
+                String supportedMakes = makes.stream()
+                        .map(VehicleMake::getName)
+                        .distinct()
+                        .reduce((a, b) -> a + ", " + b)
+                        .orElse("Toyota, Nissan, Hyundai, Kia, Mitsubishi, Isuzu, Hino, Volvo y Scania");
+                String fakeMakeReply = String.format(
+                        "Aclaración técnica automotriz: La marca o modelo de vehículo \"%s\" no existe en el parque automotor ni figura en nuestro catálogo técnico. En Autopartes Asunción comercializamos repuestos certificados para vehículos reales de las marcas: %s. Por favor, indícame una marca y modelo válido para recomendarte la pieza exacta.",
+                        unknownLabel, supportedMakes
+                );
+                return enrichAndBuild(sessionId, rawMessage, fakeMakeReply, "NON_EXISTENT_VEHICLE_TRAP", null, List.of());
+            }
         }
 
         // --- CASE A: ELECTRIC VEHICLE TRAP DISARMING (Tesla, BYD electric, Leaf, etc.) ---
@@ -1081,12 +1121,14 @@ public class ChatbotService {
             currentSession.setLastUpdated(Instant.now());
         }
 
-        if (!geminiApiKey.isEmpty()) {
+        if (!geminiApiKey.isEmpty() && (intent == null || (!intent.endsWith("_TRAP") && !"EXTERNAL_VEHICLE_NOT_IN_CATALOG".equals(intent)))) {
             String geminiText = callGeminiWithContext(userMessage, deterministicReply);
             if (geminiText != null && !geminiText.isBlank()) {
                 finalReply = geminiText.trim();
                 engine = "HYBRID_DB_PLUS_GEMINI";
             }
+        } else {
+            finalReply = cleanAiResponse(deterministicReply);
         }
 
         return new ChatbotResponse(
@@ -1411,6 +1453,66 @@ public class ChatbotService {
         if (name.contains("amortiguador")) return 7;
         if (name.contains("embrague")) return 8;
         return 9;
+    }
+
+    private Set<String> buildValidCatalogAndAutomotiveVocabulary(List<Part> activeParts) {
+        Set<String> vocab = new HashSet<>(STOP_WORDS);
+        for (Part p : activeParts) {
+            StringBuilder sb = new StringBuilder();
+            if (p.getName() != null) sb.append(p.getName()).append(' ');
+            if (p.getCategory() != null && p.getCategory().getName() != null) sb.append(p.getCategory().getName()).append(' ');
+            if (p.getManufacturerBrand() != null && p.getManufacturerBrand().getName() != null) sb.append(p.getManufacturerBrand().getName()).append(' ');
+            if (p.getSku() != null) sb.append(p.getSku()).append(' ');
+            if (p.getOemCode() != null) sb.append(p.getOemCode()).append(' ');
+            for (PartCompatibility c : p.getCompatibilities()) {
+                if (c.getEngineSpec() != null) sb.append(c.getEngineSpec()).append(' ');
+            }
+            String norm = CatalogService.normalizeText(sb.toString());
+            for (String token : norm.replaceAll("[^a-z0-9-]", " ").split("\\s+")) {
+                if (token.length() >= 2) {
+                    vocab.add(token);
+                    vocab.add(stemSpanish(token));
+                }
+            }
+        }
+        vocab.addAll(Set.of(
+                "pastilla", "pastillas", "freno", "frenos", "disco", "discos", "tambor", "zapata", "zapatas",
+                "bloque", "bloques", "filtro", "filtros", "aceite", "aceites", "lubricante", "lubricantes",
+                "aire", "cabina", "antipolen", "combustible", "petroleo", "gasolina", "diesel", "petrolero",
+                "gasolinero", "amortiguador", "amortiguadores", "suspension", "trapecio", "rotula", "terminal",
+                "terminales", "axial", "bieleta", "barra", "rodaje", "rodamiento", "cubo", "embrague", "collarin",
+                "plato", "volante", "caja", "transmision", "diferencial", "corona", "bujia", "bujias", "iridium",
+                "platino", "cobre", "bobina", "bobinas", "encendido", "ignicion", "bateria", "baterias",
+                "alternador", "arrancador", "foco", "focos", "halogeno", "halogenos", "led", "fusible", "fusibles",
+                "sensor", "sensores", "oxigeno", "maf", "map", "ckp", "cmp", "abs", "correa", "correas", "faja",
+                "fajas", "distribucion", "accesorios", "tensor", "polea", "bomba", "agua", "radiador", "termostato",
+                "refrigerante", "coolant", "anticongelante", "manguera", "empaque", "empaquetadura", "culata",
+                "reten", "valvula", "valvulas", "inyector", "inyectores", "carburador", "plumilla", "plumillas",
+                "limpiaparabrisas", "parabrisas", "espejo", "faro", "faros", "neblinero", "parachoque",
+                "ambientador", "ambientadores", "pinito", "franela", "franelas", "microfibra", "pano", "panos",
+                "silicona", "shampoo", "champu", "cera", "limpiador", "desengrasante", "aflojatodo", "pasacorriente",
+                "cable", "cables", "delantero", "delantera", "delanteros", "delanteras", "trasero", "trasera",
+                "traseros", "traseras", "posterior", "posteriores", "izquierdo", "izquierda", "derecho", "derecha",
+                "original", "originales", "alternativo", "alternativos", "aftermarket", "sintetico", "semisintetico",
+                "mineral", "galon", "litro", "litros", "5w30", "5w-30", "10w40", "10w-40", "15w40", "15w-40",
+                "20w50", "20w-50", "75w90", "75w-90", "80w90", "80w-90", "atf", "dot4", "dot", "juego", "par",
+                "kit", "unidad", "unidades", "barato", "barata", "caro", "cara", "economico", "economica",
+                "mejor", "mejores", "bueno", "buena", "calidad", "garantia", "bosch", "brembo", "denso", "mann",
+                "kyb", "gates", "aisin", "ngk", "castrol", "mobil", "prestone", "valeo", "monroe", "bando",
+                "sonax", "wd40", "wd-40", "stp", "narva", "delvac", "edge", "helix", "magnatec", "ceramica",
+                "ceramicas", "ventilado", "ventilados", "blindado", "multivia", "pesada", "flota", "camioneta",
+                "sedan", "hatchback", "suv", "pickup", "pick-up", "turbo", "common", "rail", "vvti", "vvt-i",
+                "santa", "anita", "lima", "ate", "molina", "agustino", "delivery", "envio", "recojo", "mostrador"
+        ));
+        return vocab;
+    }
+
+    private boolean isKnownCatalogOrAutomotiveTerm(String token, Set<String> validVocabulary) {
+        if (token == null || token.isBlank()) return true;
+        if (token.matches("^\\d+$")) return true;
+        if (validVocabulary.contains(token)) return true;
+        String stemmed = stemSpanish(token);
+        return validVocabulary.contains(stemmed);
     }
     public java.util.Map<String, Object> getDiagnostics() {
         java.util.Map<String, Object> diag = new java.util.LinkedHashMap<>();
