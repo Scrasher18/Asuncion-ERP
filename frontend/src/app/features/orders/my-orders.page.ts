@@ -208,7 +208,7 @@ import { SoundService } from '../../core/services/sound.service';
                             class="h-1.5 w-1.5 rounded-full"
                             [class]="ord.status === 'ENTREGADO' ? 'bg-emerald-500' : ord.status === 'CANCELADO' ? 'bg-red-500' : 'bg-orange-500'"
                           ></span>
-                          {{ formatStatus(ord.status) }}
+                          {{ formatStatus(ord.status, ord.deliveryType) }}
                         </span>
                         <span class="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-[11px] font-semibold text-gray-600">
                           {{ ord.invoiceType === 'FACTURA' ? 'Proforma p/ Factura (WhatsApp)' : 'Boleta de Venta' }}
@@ -990,22 +990,23 @@ export class MyOrdersPageComponent implements OnInit, OnDestroy {
     return method.replace(/^MOSTRADOR_/, '').replace(/_/g, ' ');
   }
 
-  formatStatus(status: string): string {
+  formatStatus(status: string, deliveryType?: string): string {
+    const isPickup = deliveryType === 'PICKUP';
     switch (status) {
       case 'RESERVADO':
         return 'Stock reservado';
       case 'PENDIENTE':
         return 'Pendiente de pago';
       case 'CONFIRMADO':
-        return 'Confirmado';
+        return isPickup ? 'Pedido recibido en tienda' : 'Confirmado';
       case 'EN_PREPARACION':
-        return 'En preparación';
+        return isPickup ? 'Alistando en tienda' : 'En preparación';
       case 'LISTO_PARA_DESPACHO':
-        return 'Listo para envío';
+        return isPickup ? 'Listo para recoger' : 'Listo para envío';
       case 'EN_RUTA':
-        return 'En camino';
+        return isPickup ? 'Listo para recoger' : 'En camino';
       case 'ENTREGADO':
-        return 'Entregado';
+        return isPickup ? 'Entregado en tienda' : 'Entregado';
       case 'CANCELADO':
         return 'Cancelado';
       default:

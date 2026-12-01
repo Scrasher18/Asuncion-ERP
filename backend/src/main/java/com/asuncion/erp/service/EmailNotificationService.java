@@ -613,28 +613,34 @@ public class EmailNotificationService {
             if (order == null || order.customerEmail() == null || order.customerEmail().isBlank()) {
                 return;
             }
-            String subject = "Tu pedido #" + order.orderNumber() + " está en preparación en almacén";
+            boolean isPickup = "PICKUP".equalsIgnoreCase(order.deliveryType());
+            String subject = isPickup
+                    ? "Estamos alistando tu pedido #" + order.orderNumber() + " para recojo en tienda"
+                    : "Tu pedido #" + order.orderNumber() + " está en preparación en almacén";
+            String introText = isPickup
+                    ? "Hola <strong>%s</strong>, nuestro equipo en mostrador de Santa Anita ya está <strong>alistando y verificando los repuestos</strong> de tu pedido <strong>%s</strong> para que puedas acercarte a recogerlo muy pronto."
+                    : "Hola <strong>%s</strong>, nuestro equipo técnico de almacén ha iniciado el proceso de <strong>picking, verificación OEM y control de calidad</strong> de los repuestos de tu pedido <strong>%s</strong>.";
             String content = """
                     <p style="margin:0 0 14px;color:#334155;font-size:15px;line-height:1.6;">
-                      Hola <strong>%s</strong>, nuestro equipo técnico de almacén ha iniciado el proceso de <strong>picking, verificación OEM y control de calidad</strong> de los repuestos de tu pedido <strong>%s</strong>.
+                      %s
                     </p>
                     <div style="background:#FFF7ED;border:1px solid #FED7AA;border-radius:10px;padding:15px;margin:14px 0;">
-                      <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Estado Actual:</strong> EN PREPARACIÓN (Almacén)</p>
+                      <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Estado Actual:</strong> %s</p>
                       <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Sede Operativa:</strong> %s</p>
-                      <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Responsable de Picking:</strong> %s</p>
+                      <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Responsable:</strong> %s</p>
                       <p style="margin:4px 0;font-size:14px;color:#1E293B;"><strong>Ítems en preparación:</strong> %d repuesto(s)</p>
                     </div>
                     """.formatted(
-                    escapeHtml(order.customerName()),
-                    escapeHtml(order.orderNumber()),
+                    introText.formatted(escapeHtml(order.customerName()), escapeHtml(order.orderNumber())),
+                    isPickup ? "ALISTANDO EN TIENDA (PARA RECOJO)" : "EN PREPARACIÓN (ALMACÉN)",
                     escapeHtml(order.branchName()),
-                    escapeHtml(order.warehouseOperatorName() != null ? order.warehouseOperatorName() : "Equipo de Almacén Asunción"),
+                    escapeHtml(order.warehouseOperatorName() != null ? order.warehouseOperatorName() : "Equipo Asunción"),
                     order.items() != null ? order.items().size() : 0
             );
 
             String html = wrapCorporateTemplate(
-                    "ALMACÉN Y PICKING",
-                    "Estamos preparando tu pedido " + order.orderNumber(),
+                    isPickup ? "ALISTANDO PARA RECOJO EN TIENDA" : "ALMACÉN Y PICKING",
+                    isPickup ? "Alistando tu pedido " + order.orderNumber() : "Estamos preparando tu pedido " + order.orderNumber(),
                     content,
                     "Ver Estado en Tiempo Real",
                     frontendBaseUrl + "/track?code=" + order.orderNumber()

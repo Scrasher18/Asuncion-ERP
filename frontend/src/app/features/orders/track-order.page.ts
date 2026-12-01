@@ -15,12 +15,19 @@ import { SoundService } from '../../core/services/sound.service';
 import { ToastService } from '../../core/services/toast.service';
 import { LiveDriverMapComponent } from '../../shared/components/live-driver-map/live-driver-map.component';
 
-const ORDER_STAGES = [
+const DELIVERY_STAGES = [
   { key: 'CONFIRMADO', label: 'Confirmado', desc: 'Verificado en sistema' },
   { key: 'EN_PREPARACION', label: 'En preparación', desc: 'Picking en almacén' },
   { key: 'LISTO_PARA_DESPACHO', label: 'Listo para envío', desc: 'Embalado y asignado' },
   { key: 'EN_RUTA', label: 'En camino', desc: 'Unidad en tránsito' },
   { key: 'ENTREGADO', label: 'Entregado', desc: 'Recepción conforme' },
+];
+
+const PICKUP_STAGES = [
+  { key: 'CONFIRMADO', label: 'Pedido recibido', desc: 'Stock separado en tienda' },
+  { key: 'EN_PREPARACION', label: 'Alistando en tienda', desc: 'Empaquetando tu pedido' },
+  { key: 'LISTO_PARA_DESPACHO', label: 'Listo para recoger', desc: 'Disponible en mostrador' },
+  { key: 'ENTREGADO', label: 'Entregado en tienda', desc: 'Retiro con DNI y PIN' },
 ];
 
 @Component({
@@ -170,7 +177,7 @@ const ORDER_STAGES = [
                       "
                       class="h-2 w-2 rounded-full"
                     ></span>
-                    <span>{{ formatStatus(ord.status) }}</span>
+                    <span>{{ formatStatus(ord.status, ord.deliveryType) }}</span>
                   </span>
                 </div>
               </div>
@@ -250,13 +257,16 @@ const ORDER_STAGES = [
               </div>
             }
 
-            <!-- 5-Stage Visual Stepper -->
+            <!-- Visual Stepper (5 pasos para Delivery / 4 pasos propios para Recojo en Tienda) -->
             <div class="space-y-2">
-              <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                @for (st of stages; track st.key; let idx = $index) {
+              <div
+                class="grid grid-cols-2 gap-2.5"
+                [class]="ord.deliveryType === 'PICKUP' ? 'sm:grid-cols-4' : 'sm:grid-cols-5'"
+              >
+                @for (st of getStagesForOrder(ord); track st.key; let idx = $index) {
                   <div
                     [class]="
-                      idx <= currentStageIndex(ord.status)
+                      idx <= currentStageIndex(ord.status, ord.deliveryType)
                         ? ord.status === 'ENTREGADO'
                           ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950 shadow-2xs'
                           : 'border-orange-200 bg-orange-50/70 text-gray-900 shadow-2xs'
@@ -266,17 +276,17 @@ const ORDER_STAGES = [
                   >
                     <div
                       [class]="
-                        idx <= currentStageIndex(ord.status)
+                        idx <= currentStageIndex(ord.status, ord.deliveryType)
                           ? ord.status === 'ENTREGADO'
                             ? 'bg-emerald-600 text-white ring-4 ring-emerald-500/15'
-                            : idx === currentStageIndex(ord.status)
+                            : idx === currentStageIndex(ord.status, ord.deliveryType)
                               ? 'bg-orange-600 text-white ring-4 ring-orange-500/20'
                               : 'bg-orange-600 text-white'
                           : 'bg-gray-200 text-gray-500'
                       "
                       class="mx-auto flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold transition"
                     >
-                      @if (idx < currentStageIndex(ord.status) || ord.status === 'ENTREGADO') {
+                      @if (idx < currentStageIndex(ord.status, ord.deliveryType) || ord.status === 'ENTREGADO') {
                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                           <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                         </svg>
@@ -845,7 +855,8 @@ export class TrackOrderPageComponent implements OnInit, OnDestroy {
   private readonly apiConfig = inject(ApiConfigService);
   private readonly route = inject(ActivatedRoute);
 
-  readonly stages = ORDER_STAGES;
+  readonly deliveryStages = DELIVERY_STAGES;
+  readonly pickupStages = PICKUP_STAGES;
   orderNumberQuery = '';
   readonly order = signal<Order | null>(null);
   readonly isLoading = signal(false);
@@ -876,23 +887,28 @@ export class TrackOrderPageComponent implements OnInit, OnDestroy {
     this.disconnectSse();
   }
 
-  formatStatus(status?: string): string {
+  getStagesForOrder(ord: Order | null) {
+    return ord?.deliveryType === 'PICKUP' ? this.pickupStages : this.deliveryStages;
+  }
+
+  formatStatus(status?: string, deliveryType?: string): string {
     if (!status) return 'Actualización del pedido';
+    const isPickup = deliveryType === 'PICKUP';
     switch (status) {
       case 'RESERVADO':
         return 'Stock reservado';
       case 'PENDIENTE':
         return 'Pendiente de pago';
       case 'CONFIRMADO':
-        return 'Pedido confirmado';
+        return isPickup ? 'Pedido recibido en tienda' : 'Pedido confirmado';
       case 'EN_PREPARACION':
-        return 'En preparación';
+        return isPickup ? 'Alistando en tienda' : 'En preparación';
       case 'LISTO_PARA_DESPACHO':
-        return 'Listo para envío';
+        return isPickup ? 'Listo para recoger en tienda' : 'Listo para envío';
       case 'EN_RUTA':
-        return 'En camino';
+        return isPickup ? 'Listo para recoger en tienda' : 'En camino';
       case 'ENTREGADO':
-        return 'Entregado';
+        return isPickup ? 'Entregado en tienda' : 'Entregado';
       case 'CANCELADO':
         return 'Cancelado';
       default:
@@ -989,27 +1005,40 @@ export class TrackOrderPageComponent implements OnInit, OnDestroy {
     }
 
     if (prev && prev !== current && isSilent) {
-      this.notifyStatusChange(current);
+      this.notifyStatusChange(current, ord.deliveryType);
     }
     this.previousStatus = current;
   }
 
-  private notifyStatusChange(status: string): void {
+  private notifyStatusChange(status: string, deliveryType?: string): void {
+    const isPickup = deliveryType === 'PICKUP';
     switch (status) {
       case 'CONFIRMADO':
-        this.toast.info('Pedido confirmado', 'Tu compra ha sido verificada y está en cola de almacén.');
+        this.toast.info(
+          isPickup ? 'Pedido recibido en tienda' : 'Pedido confirmado',
+          isPickup ? 'Tu compra fue registrada y tu stock quedó separado en tienda.' : 'Tu compra ha sido verificada y está en cola de almacén.'
+        );
         break;
       case 'EN_PREPARACION':
-        this.toast.info('En preparación en almacén', 'El equipo técnico inició la preparación y embalado de repuestos.');
+        this.toast.info(
+          isPickup ? 'Alistando tu pedido en tienda' : 'En preparación en almacén',
+          isPickup ? 'Estamos empaquetando tus repuestos en mostrador de Santa Anita.' : 'El equipo técnico inició la preparación y embalado de repuestos.'
+        );
         break;
       case 'LISTO_PARA_DESPACHO':
-        this.toast.info('Listo para despacho', 'Tus repuestos están embalados y asignados a salida.');
+        this.toast.info(
+          isPickup ? '¡Listo para recoger en tienda!' : 'Listo para despacho',
+          isPickup ? 'Ya puedes acercarte a Av. Sta. Ana 441 con tu DNI y PIN de 4 dígitos.' : 'Tus repuestos están embalados y asignados a salida.'
+        );
         break;
       case 'EN_RUTA':
         this.toast.info('¡Repartidor en camino!', 'La unidad motorizada está en ruta con seguimiento GPS satelital.');
         break;
       case 'ENTREGADO':
-        this.toast.success('¡Pedido entregado con éxito!', 'Tu pedido ha sido recibido y concluido satisfactoriamente.');
+        this.toast.success(
+          isPickup ? '¡Pedido retirado en tienda!' : '¡Pedido entregado con éxito!',
+          'Tu pedido ha sido recibido y concluido satisfactoriamente.'
+        );
         break;
       case 'CANCELADO':
         this.toast.warning('Pedido cancelado', 'El pedido ha sido marcado como cancelado.');
@@ -1099,8 +1128,9 @@ export class TrackOrderPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  currentStageIndex(status: string): number {
-    const idx = ORDER_STAGES.findIndex((s) => s.key === status);
+  currentStageIndex(status: string, deliveryType?: string): number {
+    const list = deliveryType === 'PICKUP' ? PICKUP_STAGES : DELIVERY_STAGES;
+    const idx = list.findIndex((s) => s.key === status);
     return idx >= 0 ? idx : 0;
   }
 

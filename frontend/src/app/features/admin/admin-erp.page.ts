@@ -6800,9 +6800,11 @@ export interface ComboItem {
                   <div>
                     <p class="font-bold text-gray-900 flex items-center gap-1.5">
                       <img src="/images/icons/combo-paquete.png" alt="Preparación" class="h-3.5 w-3.5 object-contain inline-block" />
-                      <span>En preparación</span>
+                      <span>{{ orderForStatus.deliveryType === 'PICKUP' ? 'Alistando en tienda' : 'En preparación' }}</span>
                     </p>
-                    <p class="text-[11px] text-gray-500">Almacén está separando y verificando los repuestos</p>
+                    <p class="text-[11px] text-gray-500">
+                      {{ orderForStatus.deliveryType === 'PICKUP' ? 'Empaquetando repuestos en mostrador de tienda (notifica por correo)' : 'Almacén está separando y verificando los repuestos' }}
+                    </p>
                   </div>
                 </button>
 
@@ -9344,9 +9346,9 @@ export class AdminErpPageComponent implements OnInit, OnDestroy {
       PENDING: 'Pendiente',
       PENDIENTE: 'Pendiente',
       CONFIRMED: 'Confirmado',
-      CONFIRMADO: 'Confirmado',
-      PICKING: 'En preparación',
-      EN_PREPARACION: 'En preparación',
+      CONFIRMADO: deliveryType === 'PICKUP' ? 'Pedido recibido en tienda' : 'Confirmado',
+      PICKING: deliveryType === 'PICKUP' ? 'Alistando en tienda' : 'En preparación',
+      EN_PREPARACION: deliveryType === 'PICKUP' ? 'Alistando en tienda' : 'En preparación',
       READY_FOR_DISPATCH: 'Listo para despacho',
       LISTO_PARA_DESPACHO: 'Listo para despacho',
       OUT_FOR_DELIVERY: 'En reparto',
