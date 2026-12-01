@@ -17,7 +17,7 @@ export class ApiConfigService {
     if (typeof window !== 'undefined') {
       const host = window.location.hostname;
       if (host !== 'localhost' && host !== '127.0.0.1') {
-        return '/api/v1';
+        return environment.apiUrl || '/api/v1';
       }
     }
     return environment.apiUrl;
@@ -27,7 +27,7 @@ export class ApiConfigService {
     if (typeof window !== 'undefined') {
       const host = window.location.hostname;
       if (host !== 'localhost' && host !== '127.0.0.1') {
-        return window.location.origin;
+        return environment.backendOrigin || window.location.origin;
       }
     }
     return environment.backendOrigin || 'http://localhost:8080';

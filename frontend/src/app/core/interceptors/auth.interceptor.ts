@@ -9,13 +9,21 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const router = inject(Router);
   const token = authService.token();
 
-  const authReq = token
-    ? req.clone({
-        setHeaders: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-    : req;
+  // Solo adjuntar JWT a llamadas hacia nuestra propia API (evita CORS preflight en servicios externos como OpenStreetMap Nominatim)
+  const isInternalApi =
+    req.url.startsWith('/api/') ||
+    req.url.includes('asuncion-erp') ||
+    req.url.includes('localhost:8080') ||
+    req.url.includes('127.0.0.1:8080');
+
+  const authReq =
+    token && isInternalApi
+      ? req.clone({
+          setHeaders: {
+            Authorization: `Bearer ${token}`,
+          },
+        })
+      : req;
 
   return next(authReq).pipe(
     catchError((error: HttpErrorResponse) => {

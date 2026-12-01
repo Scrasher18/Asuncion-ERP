@@ -876,8 +876,11 @@ export class CheckoutPageComponent implements OnInit, OnDestroy {
             this.paymentService.closeCulqiModal();
             this.isProcessingPayment.set(false);
             this.isSubmitting.set(false);
-            const serverMsg = orderErr?.error?.message || orderErr?.error?.detail || 'No se pudo crear la orden.';
-            if (orderErr?.status === 422 || orderErr?.status === 400) {
+            let serverMsg = orderErr?.error?.message || orderErr?.error?.detail || 'No se pudo crear la orden.';
+            if (orderErr?.status === 429) {
+              serverMsg = 'El servidor está recibiendo demasiadas solicitudes en este momento (límite temporal). Espera 5 segundos y vuelve a intentar.';
+            }
+            if (orderErr?.status === 422 || orderErr?.status === 400 || orderErr?.status === 429) {
               this.geospatialRejectionAlert.set(serverMsg);
             }
             this.toast.error('Error al registrar pedido', serverMsg);
@@ -1056,12 +1059,19 @@ export class CheckoutPageComponent implements OnInit, OnDestroy {
               });
             },
             error: (err: HttpErrorResponse) => {
-              const serverMsg =
+              let serverMsg =
                 err?.error?.message ||
                 err?.error?.detail ||
                 err?.error?.error ||
                 'No se pudo procesar el pedido.';
-              if (err.status === 422 || err.status === 400) {
+              if (err.status === 429) {
+                serverMsg = 'El servidor está recibiendo demasiadas solicitudes en este momento (límite temporal). Espera 5 segundos y vuelve a confirmar tu pedido.';
+              } else if (err.status === 0) {
+                serverMsg = 'No se pudo conectar con el servidor de pedidos. Verifica tu conexión o espera unos segundos si el servidor está iniciando.';
+              } else if (err.status === 401) {
+                serverMsg = 'Tu sesión ha expirado. Vuelve a iniciar sesión para confirmar tu pedido.';
+              }
+              if (err.status === 422 || err.status === 400 || err.status === 429) {
                 this.geospatialRejectionAlert.set(serverMsg);
                 this.toast.error('No se pudo procesar el pedido', serverMsg);
               } else {
